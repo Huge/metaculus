@@ -24,7 +24,7 @@ from posts.services.subscriptions import (
 )
 from projects.models import ProjectUserPermission
 from projects.permissions import ObjectPermission
-from users.models import User, UserCampaignRegistration
+from users.models import User, UserCampaignRegistration, UserSpamActivity
 from users.serializers import UserPrivateSerializer
 from users.services.spam_detection import (
     send_bot_deactivation_email,
@@ -253,13 +253,24 @@ def mark_user_as_spam(user: User) -> None:
 
 
 @transaction.atomic
-def deactivate_spam_profile(profile: User, rejected_data: dict) -> None:
+def deactivate_spam_profile(
+    profile: User, rejected_data: dict, reason: str = ""
+) -> None:
     """
     Deactivates a profile whose update was rejected as spam, keeping the rejected
     bio and website so staff can review the flag.
     """
     profile.bio = rejected_data.get("bio", profile.bio)
     profile.website = rejected_data.get("website", profile.website)
+    UserSpamActivity.objects.create(
+        user=profile,
+        reason=reason,
+        # the bio check is a yes/no verdict, not a scored one
+        confidence=1.0,
+        content_type=UserSpamActivity.SpamContentType.PROFILE,
+        content_id=profile.id,
+        text=f"{profile.bio or ''}\n\nWebsite: {profile.website or ''}".strip(),
+    )
     mark_user_as_spam(profile)
 
     owner = profile.bot_owner
